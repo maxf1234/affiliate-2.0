@@ -1,5 +1,22 @@
 [
   {
+    "id": "sc_15538130059560",
+    "asin": "B0B3SFK64Q",
+    "title": "300W Indoor Outdoor 4-Inch 2-Way Speakers Pair",
+    "category": "Electronics",
+    "originalPrice": 58.99,
+    "dealPrice": 37.41,
+    "discount": 37,
+    "image": "https://cdn.shopify.com/s/files/1/0756/4155/3192/files/B0B3SFK64Q.01._SCRMZZZZZZ.jpg?v=1796511326",
+    "affiliate_url": "https://www.amazon.com/dp/B0B3SFK64Q?tag=dealspulse06-20",
+    "store": "Amazon",
+    "expires": "2026-12-10",
+    "hot": false,
+    "posted_at": "2026-12-05T23:00:22.971Z",
+    "gender": "Unisex",
+    "code": 13449
+  },
+  {
     "id": "sd_6494",
     "asin": null,
     "title": "Save up to 50% on top Apple products",
@@ -12,7 +29,7 @@
     "store": "Amazon",
     "expires": "2026-12-04",
     "hot": false,
-    "posted_at": "2026-12-05T17:00:29.798Z",
+    "posted_at": "2026-12-05T23:00:22.559Z",
     "gender": "Unisex",
     "code": 13444
   },
@@ -29,7 +46,7 @@
     "store": "Amazon",
     "expires": "2026-12-04",
     "hot": false,
-    "posted_at": "2026-12-05T17:00:29.798Z",
+    "posted_at": "2026-12-05T23:00:22.559Z",
     "gender": "Unisex",
     "code": 13414
   },
