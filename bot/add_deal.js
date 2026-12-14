@@ -106,9 +106,11 @@ async function findAmazonImage(url) {
   ];
   for (const re of patterns) {
     const m = html.match(re);
-    if (m && /^https?:\/\//.test(m[1]) && !/sprite|grey-pixel|transparent/i.test(m[1])) {
-      return m[1].replace(/\\u002[fF]/g, "/").replace(/&amp;/g, "&");
-    }
+    if (!m) continue;
+    let img = m[1].replace(/\\u002[fF]/g, "/").replace(/&amp;/g, "&");
+    if (img.startsWith("//")) img = "https:" + img;          // Shopify: //cdn.shopify.com/...
+    img = img.replace(/^http:\/\//i, "https://");
+    if (/^https:\/\//.test(img) && !/sprite|grey-pixel|transparent/i.test(img)) return img;
   }
   return null;
 }
@@ -135,11 +137,53 @@ const AMAZON_RE = /amazon\.com|amzn\.to|a\.co/i;
 // Awin link here: doing so would register a click on our own affiliate link.
 function awinDestination(link) {
   try {
-    const ued = new URL(link).searchParams.get("ued");
-    return ued ? new URL(ued).toString() : null;
+    const u = new URL(link);
+    if (!/awin1\.com$/i.test(u.hostname)) return null;
+    const dest = u.searchParams.get("ued") || u.searchParams.get("p");
+    return dest && /^https?:\/\//i.test(dest) ? new URL(dest).toString() : null;
   } catch (e) {
     return null;
   }
+}
+
+// One request, redirects NOT followed: returns the Location header or null.
+function peekRedirect(link) {
+  return new Promise((resolve) => {
+    let lib;
+    try { lib = link.startsWith("https") ? https : http; } catch (e) { return resolve(null); }
+    const req = lib.get(link, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" } }, res => {
+      res.resume();
+      const loc = res.headers.location;
+      resolve(loc ? new URL(loc, link).toString() : null);
+    });
+    req.on("error", () => resolve(null));
+    req.setTimeout(15000, () => { req.destroy(); resolve(null); });
+  });
+}
+
+// Work out which store page an Awin link lands on.
+//  1. awin1.com link: the store URL is in its ued/p parameter.
+//  2. tidd.ly link: read its redirect (one hop, not followed). It points at
+//     an awin1.com tracking link that normally carries the store URL, so the
+//     store page is found without ever opening the Awin tracking link.
+//  3. Otherwise follow the whole link to the store. This does reach Awin's
+//     tracker, so it shows up as one click in Awin's reports.
+async function resolveAwinDestination(link) {
+  const direct = awinDestination(link);
+  if (direct) return { url: direct, how: "read from the Awin link" };
+  if (/tidd\.ly/i.test(link)) {
+    const next = await peekRedirect(link);
+    if (next) {
+      const inner = awinDestination(next);
+      if (inner) return { url: inner, how: "read from the tidd.ly redirect (no click registered)" };
+      if (!/awin1\.com|tidd\.ly/i.test(new URL(next).hostname)) return { url: next, how: "tidd.ly redirect" };
+    }
+  }
+  const final = await resolveFinalUrl(link);
+  if (final && final !== link && !/awin1\.com|tidd\.ly/i.test(new URL(final).hostname)) {
+    return { url: final, how: "followed the full link (counts as 1 click in Awin)" };
+  }
+  return null;
 }
 
 function storeFromHost(host) {
@@ -271,10 +315,16 @@ function storeFromHost(host) {
 // tracks through the link itself). The store name comes from the form, or
 // from the destination inside an awin1.com link.
 async function addAwinDeal({ url, store, productPage, title, dealPrice, originalPrice, category, image, expiresDays, priority }) {
-  const destination = awinDestination(url) || productPage || null;
+  let destination = productPage || null;
+  if (!destination) {
+    process.stdout.write("Finding the store page behind the Awin link... ");
+    const found = await resolveAwinDestination(url);
+    if (found) { destination = found.url; console.log(`${found.how}:\n  ${destination}`); }
+    else console.log("not found.");
+  }
   const merchantHost = destination ? new URL(destination).hostname.replace(/^www\./, "") : null;
   if (!store && merchantHost) store = storeFromHost(merchantHost);
-  if (!store) fail("Store name is required for tidd.ly links (e.g. Simpletics) — the short link doesn't say which store it goes to.");
+  if (!store) fail("Couldn't tell which store this link goes to — fill in Store name (e.g. Simpletics), or paste the store's product page.");
 
   // Image: as given, else best-effort from the store's own product page
   // (never from the Awin link itself).
@@ -312,6 +362,12 @@ async function addAwinDeal({ url, store, productPage, title, dealPrice, original
     manual: true,
     ...(priority ? { priority: true } : {}),
   };
+
+  if (process.env.DRY_RUN) {
+    console.log("DRY RUN — nothing saved. Would add:");
+    console.log(JSON.stringify({ ...deal, destination }, null, 2));
+    return;
+  }
 
   let existing = [];
   try { existing = JSON.parse(fs.readFileSync(DEALS_JSON_PATH, "utf8")); } catch (e) { /* start empty */ }

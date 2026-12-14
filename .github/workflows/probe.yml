@@ -7,7 +7,7 @@ on:
         required: false
         default: 'https://savecrazydeals.com'
       mode:
-        description: 'probe | scraper-dry-run'
+        description: 'probe | scraper-dry-run | add-deal-dry-run (url = deal link)'
         required: false
         default: 'probe'
 jobs:
@@ -30,3 +30,11 @@ jobs:
           DRY_RUN: '1'
           AMAZON_AFFILIATE_TAG: dealspulse06-20
           MIN_DISCOUNT_PCT: '25'
+      - name: Add Deal dry run (resolves the link and image, saves nothing)
+        if: ${{ inputs.mode == 'add-deal-dry-run' }}
+        run: node bot/add_deal.js
+        env:
+          DRY_RUN: '1'
+          DEAL_URL: ${{ inputs.url }}
+          DEAL_TITLE: 'Dry run'
+          DEAL_PRICE: '1'
