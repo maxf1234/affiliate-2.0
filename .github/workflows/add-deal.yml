@@ -4,9 +4,12 @@ name: Add Deal
 on:
   workflow_dispatch:
     inputs:
-      amazon_url:
-        description: 'Amazon product link (amazon.com/dp/…, amzn.to/…, or a.co/…)'
+      link:
+        description: 'Product link — Amazon (amazon.com, amzn.to, a.co) or Awin (tidd.ly, awin1.com)'
         required: true
+      store:
+        description: 'Store name — needed for tidd.ly links, e.g. Simpletics (leave blank for Amazon)'
+        required: false
       title:
         description: 'Product title'
         required: true
@@ -33,9 +36,14 @@ on:
           - Sports
           - Furniture
           - Books
+          - Tools
+          - 'Office & School'
           - General
       image_url:
-        description: 'Image URL (optional)'
+        description: 'Image URL (optional; blank = auto-fetch, or a plain "?" if none found)'
+        required: false
+      product_page:
+        description: 'Awin only, optional: the store''s own product page, to auto-grab the image'
         required: false
       expires_days:
         description: 'Days until it expires off the site (default 7)'
@@ -62,7 +70,9 @@ jobs:
       - run: node bot/add_deal.js
         env:
           AMAZON_AFFILIATE_TAG: 'dealspulse06-20'
-          DEAL_URL: ${{ inputs.amazon_url }}
+          DEAL_URL: ${{ inputs.link }}
+          DEAL_STORE: ${{ inputs.store }}
+          DEAL_PRODUCT_PAGE: ${{ inputs.product_page }}
           DEAL_TITLE: ${{ inputs.title }}
           DEAL_PRICE: ${{ inputs.deal_price }}
           DEAL_ORIGINAL: ${{ inputs.original_price }}

@@ -1,5 +1,5 @@
 /**
- * Manually add a single deal to public/deals.json.
+ * Manually add a single deal to public/deals.json — Amazon or Awin.
  *
  * Driven by the "Add Deal" GitHub Actions workflow (a form you fill in),
  * or runnable locally:
@@ -12,6 +12,7 @@
  */
 
 const fs = require("fs");
+const crypto = require("crypto");
 const path = require("path");
 const https = require("https");
 const http = require("http");
@@ -33,7 +34,7 @@ function fail(msg) {
   process.exit(1);
 }
 
-const FALLBACK_IMG = "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=400&q=80";
+const FALLBACK_IMG = ""; // no stock photo: the site shows a plain "?" box
 
 // Fetch a URL (following redirects) as text. Resolves null on any failure so
 // image lookup is always best-effort and never blocks adding the deal.
@@ -125,8 +126,31 @@ function buildAffiliateUrl(rawUrl, asin) {
   }
 }
 
+// Awin affiliate links: tidd.ly short links and awin1.com tracking links.
+const AWIN_RE = /^https?:\/\/(?:www\.)?(?:tidd\.ly|awin1\.com)\//i;
+const AMAZON_RE = /amazon\.com|amzn\.to|a\.co/i;
+
+// An awin1.com link carries the store's own product URL in its `ued`
+// parameter. A tidd.ly short link hides it, and we deliberately never open an
+// Awin link here: doing so would register a click on our own affiliate link.
+function awinDestination(link) {
+  try {
+    const ued = new URL(link).searchParams.get("ued");
+    return ued ? new URL(ued).toString() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function storeFromHost(host) {
+  const base = host.replace(/^www\./, "").split(".")[0];
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
 (async function main() {
   const url   = (process.env.DEAL_URL || "").trim();
+  let store   = (process.env.DEAL_STORE || "").trim();
+  const productPage = (process.env.DEAL_PRODUCT_PAGE || "").trim();
   const title = (process.env.DEAL_TITLE || "").trim();
   const priceStr = (process.env.DEAL_PRICE || "").trim();
   const origStr  = (process.env.DEAL_ORIGINAL || "").trim();
@@ -136,8 +160,12 @@ function buildAffiliateUrl(rawUrl, asin) {
   const priority = /^(1|true|yes)$/i.test((process.env.DEAL_PRIORITY || "").trim());
 
   // ── Validate ──
-  if (!url) fail("DEAL_URL is required (the Amazon product link).");
-  if (!/amazon\.com|amzn\.to|a\.co/i.test(url)) fail("DEAL_URL must be an amazon.com, amzn.to, or a.co link.");
+  if (!url) fail("DEAL_URL is required (an Amazon or Awin product link).");
+  const isAwin = AWIN_RE.test(url);
+  if (!isAwin && !AMAZON_RE.test(url)) {
+    fail("DEAL_URL must be an Amazon link (amazon.com, amzn.to, a.co) or an Awin link (tidd.ly, awin1.com).");
+  }
+  if (productPage && !/^https?:\/\//i.test(productPage)) fail("The product page, if given, must start with http:// or https://.");
   if (!title || title.length < 3) fail("DEAL_TITLE is required (at least 3 characters).");
 
   const dealPrice = parseFloat(priceStr);
@@ -154,6 +182,8 @@ function buildAffiliateUrl(rawUrl, asin) {
   } else if (!VALID_CATEGORIES.has(category)) {
     console.warn(`Unknown category "${category}" — using it as-is.`);
   }
+
+  if (isAwin) return addAwinDeal({ url, store, productPage, title, dealPrice, originalPrice, category, image, expiresDays, priority });
 
   // Short links (a.co, amzn.to) hide the ASIN and carry someone else's tag —
   // follow the redirect to the real amazon.com URL so we can read the ASIN and
@@ -173,7 +203,7 @@ function buildAffiliateUrl(rawUrl, asin) {
     process.stdout.write("No image given — trying to fetch from Amazon... ");
     const found = await findAmazonImage(resolvedUrl);
     if (found) { image = found; console.log("found."); }
-    else { console.log("none found, using placeholder."); }
+    else { console.log("none found — the site will show a plain \"?\" box."); }
   }
 
   const discount = originalPrice > 0 && originalPrice > dealPrice
@@ -230,8 +260,75 @@ function buildAffiliateUrl(rawUrl, asin) {
   console.log(`  ${deal.title}`);
   console.log(`  $${deal.dealPrice}${originalPrice ? ` (was $${originalPrice}, -${discount}%)` : ""} | ${category}`);
   console.log(`  ${deal.affiliate_url}`);
-  console.log(`  image: ${deal.image === FALLBACK_IMG ? "placeholder" : deal.image.slice(0, 80)}`);
+  console.log(`  image: ${deal.image ? deal.image.slice(0, 80) : "none (shows \"?\")"}`);
   console.log(`  short link code: ${deal.code}`);
   console.log(`  id=${deal.id}${priority ? " [PRIORITY — posts next on WhatsApp]" : ""}${replaced ? ` (replaced ${replaced} same-product entry)` : ""}`);
   console.log(`Total deals: ${all.length}`);
 })();
+
+// ── Awin deals ────────────────────────────────────────────────────────────────
+// The affiliate link is stored exactly as given (no tag rewriting: Awin
+// tracks through the link itself). The store name comes from the form, or
+// from the destination inside an awin1.com link.
+async function addAwinDeal({ url, store, productPage, title, dealPrice, originalPrice, category, image, expiresDays, priority }) {
+  const destination = awinDestination(url) || productPage || null;
+  const merchantHost = destination ? new URL(destination).hostname.replace(/^www\./, "") : null;
+  if (!store && merchantHost) store = storeFromHost(merchantHost);
+  if (!store) fail("Store name is required for tidd.ly links (e.g. Simpletics) — the short link doesn't say which store it goes to.");
+
+  // Image: as given, else best-effort from the store's own product page
+  // (never from the Awin link itself).
+  if (!image && destination) {
+    process.stdout.write(`No image given — trying ${merchantHost}... `);
+    const found = await findAmazonImage(destination);
+    if (found) { image = found; console.log("found."); }
+    else { console.log("none found — the site will show a plain \"?\" box."); }
+  } else if (!image) {
+    console.log("No image given and no product page to look at — the site will show a plain \"?\" box.");
+  }
+
+  const discount = originalPrice > 0 && originalPrice > dealPrice
+    ? Math.round((1 - dealPrice / originalPrice) * 100) : 0;
+  const expires = new Date(Date.now() + Math.max(1, expiresDays) * 86400000).toISOString().split("T")[0];
+
+  const deal = {
+    // Same link -> same id, so re-submitting a link updates its deal.
+    id: "aw_" + crypto.createHash("sha1").update(url).digest("hex").slice(0, 10),
+    asin: null,
+    title: title.slice(0, 120),
+    category,
+    gender: guessGender(title),
+    originalPrice: originalPrice || 0,
+    dealPrice,
+    discount,
+    image: image || FALLBACK_IMG,
+    affiliate_url: url,
+    store,
+    ...(merchantHost ? { merchant_host: merchantHost } : {}),
+    network: "awin",
+    expires,
+    hot: discount >= 40,
+    posted_at: new Date().toISOString(),
+    manual: true,
+    ...(priority ? { priority: true } : {}),
+  };
+
+  let existing = [];
+  try { existing = JSON.parse(fs.readFileSync(DEALS_JSON_PATH, "utf8")); } catch (e) { /* start empty */ }
+  const replaced = existing.some(d => d.id === deal.id);
+  const all = [deal, ...existing.filter(d => d.id !== deal.id)]
+    .sort((a, b) => new Date(b.posted_at) - new Date(a.posted_at))
+    .slice(0, MAX_STORED);
+  assignCodes(all);
+  fs.mkdirSync(path.dirname(DEALS_JSON_PATH), { recursive: true });
+  fs.writeFileSync(DEALS_JSON_PATH, JSON.stringify(all, null, 2));
+
+  console.log("Added Awin deal:");
+  console.log(`  ${deal.title}`);
+  console.log(`  $${deal.dealPrice}${originalPrice ? ` (was $${originalPrice}, -${discount}%)` : ""} | ${category} | ${store}`);
+  console.log(`  ${deal.affiliate_url}`);
+  console.log(`  image: ${deal.image ? deal.image.slice(0, 80) : "none (shows \"?\")"}`);
+  console.log(`  short link code: ${deal.code}`);
+  console.log(`  id=${deal.id}${priority ? " [PRIORITY — posts next on WhatsApp]" : ""}${replaced ? " (updated the existing deal for this link)" : ""}`);
+  console.log(`Total deals: ${all.length}`);
+}
