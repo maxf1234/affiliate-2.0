@@ -24,6 +24,14 @@ const { assignCodes } = require("./codes.js");
 const AFFILIATE_TAG    = process.env.AMAZON_AFFILIATE_TAG || "dealspulse06-20";
 const DEALS_JSON_PATH  = path.join(__dirname, "..", "public", "deals.json");
 const BLOCKLIST_PATH   = path.join(__dirname, "removed.json");
+// Daily freshness prune: once per UTC day, drop the N oldest deals and keep
+// them from being re-scraped for PRUNE_BLOCK_DAYS (otherwise a pruned deal
+// still listed at its source would come straight back as "new").
+const PRUNE_STATE_PATH = path.join(__dirname, "prune.json");
+const DAILY_PRUNE      = parseInt(process.env.DAILY_PRUNE || "25");
+const PRUNE_BLOCK_DAYS = 14;
+// The stock photo older deals were saved with when a source had no image.
+const STOCK_IMAGE_RE   = /images\.unsplash\.com\/photo-1607082348824/;
 const MAX_STORED       = 200;
 const MIN_DISCOUNT_PCT = parseInt(process.env.MIN_DISCOUNT_PCT || "25");
 const MAX_PER_RUN      = parseInt(process.env.MAX_DEALS_PER_RUN || "25");
@@ -196,7 +204,7 @@ function parseDealObjects(html) {
       originalPrice: origPrice,
       dealPrice: dealPrice,
       discount: discount,
-      image: image || "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=400&q=80",
+      image: image || "",
       affiliate_url: affiliateUrl,
       store: "Amazon",
       expires: expires,
@@ -247,6 +255,15 @@ function loadBlocklist() {
   }
 }
 
+function loadPruneState() {
+  try {
+    const s = JSON.parse(fs.readFileSync(PRUNE_STATE_PATH, "utf8"));
+    return { lastRun: s.lastRun || "", recent: s.recent && typeof s.recent === "object" ? s.recent : {} };
+  } catch (e) {
+    return { lastRun: "", recent: {} };
+  }
+}
+
 function saveDeals(newDeals) {
   const todayStr = new Date().toISOString().split("T")[0];
   const existing = loadExisting();
@@ -256,19 +273,47 @@ function saveDeals(newDeals) {
   const purged = existing.length - fresh.length;
   if (purged) console.log(`Purged ${purged} expired deal(s).`);
 
+  // Daily prune of the oldest deals (first scraper run of each UTC day).
+  // Deals queued to post next on WhatsApp (priority) are never pruned.
+  const prune = loadPruneState();
+  const pruneStateBefore = JSON.stringify(prune);
+  const cutoff = new Date(Date.now() - PRUNE_BLOCK_DAYS * 86400000).toISOString().split("T")[0];
+  for (const [k, day] of Object.entries(prune.recent)) if (day < cutoff) delete prune.recent[k];
+  let prunedToday = 0;
+  if (prune.lastRun !== todayStr && DAILY_PRUNE > 0) {
+    const oldest = fresh
+      .filter(d => !d.priority)
+      .sort((a, b) => new Date(a.posted_at) - new Date(b.posted_at))
+      .slice(0, DAILY_PRUNE);
+    const drop = new Set(oldest.map(d => d.id));
+    for (const d of oldest) {
+      prune.recent[d.id] = todayStr;
+      const a = d.asin || extractAsin(d.affiliate_url || "");
+      if (a) prune.recent["asin:" + a] = todayStr;
+    }
+    for (let i = fresh.length - 1; i >= 0; i--) if (drop.has(fresh[i].id)) fresh.splice(i, 1);
+    prunedToday = oldest.length;
+    prune.lastRun = todayStr;
+    console.log(`Daily prune: removed the ${prunedToday} oldest deal(s).`);
+  }
+  if (JSON.stringify(prune) !== pruneStateBefore) {
+    fs.writeFileSync(PRUNE_STATE_PATH, JSON.stringify(prune) + "\n");
+  }
+
   const existingIds = new Set(fresh.map(d => d.id));
   const existingAsins = new Set(fresh.map(d => d.asin || extractAsin(d.affiliate_url || "")).filter(Boolean));
   const blocked = loadBlocklist();
 
-  let skippedId = 0, skippedAsin = 0, skippedBlocked = 0;
+  let skippedId = 0, skippedAsin = 0, skippedBlocked = 0, skippedPruned = 0;
   const additions = newDeals.filter(d => {
+    if (prune.recent[d.id] || (d.asin && prune.recent["asin:" + d.asin])) { skippedPruned++; return false; }
     if (existingIds.has(d.id)) { skippedId++; return false; }
     if (d.asin && existingAsins.has(d.asin)) { skippedAsin++; return false; } // same product, new deal id
     if (blocked.ids.has(d.id) || (d.asin && blocked.asins.has(d.asin))) { skippedBlocked++; return false; }
     return true;
   }).slice(0, MAX_PER_RUN); // cap NEW deals per run — here, not at parse time,
                             // so deals low on the page still get saved eventually
-  console.log(`Dedupe: ${skippedId} already stored, ${skippedAsin} duplicate products, ${skippedBlocked} removed by hand, ${additions.length} genuinely new.`);
+  console.log(`Dedupe: ${skippedId} already stored, ${skippedAsin} duplicate products, ${skippedBlocked} removed by hand, ${skippedPruned} recently pruned, ${additions.length} genuinely new.`);
 
   // Men / Women / Unisex from explicit title words (bot/gender.js). Applied to
   // every stored deal, so ones saved before the field existed get backfilled.
@@ -279,6 +324,13 @@ function saveDeals(newDeals) {
       .slice(0, MAX_STORED)
       .map(d => ({ ...d, gender: guessGender(d.title) }))
   );
+
+  // Drop the old stock photo: no image is stored as "" (site shows a "?").
+  let unstocked = 0;
+  for (const d of allDeals) {
+    if (STOCK_IMAGE_RE.test(d.image || "")) { d.image = ""; unstocked++; }
+  }
+  if (unstocked) console.log(`Removed the stock photo from ${unstocked} deal(s).`);
 
   // Deals a source left as "General" get another pass through the title
   // rules, so improved rules also fix deals stored earlier.
@@ -295,7 +347,7 @@ function saveDeals(newDeals) {
   const coded = assignCodes(allDeals);
   if (coded) console.log(`Assigned short-link codes to ${coded} deal(s).`);
 
-  const changed = additions.length > 0 || purged > 0 || untagged > 0 || coded > 0 || recat > 0;
+  const changed = additions.length > 0 || purged > 0 || untagged > 0 || coded > 0 || recat > 0 || prunedToday > 0 || unstocked > 0;
   if (untagged) console.log(`Gender-tagged ${untagged} stored deal(s).`);
   if (!changed) {
     console.log("No changes to save.");
@@ -304,7 +356,7 @@ function saveDeals(newDeals) {
 
   fs.mkdirSync(path.dirname(DEALS_JSON_PATH), { recursive: true });
   fs.writeFileSync(DEALS_JSON_PATH, JSON.stringify(allDeals, null, 2));
-  console.log(`Saved: +${additions.length} new, -${purged} expired. Total: ${allDeals.length}`);
+  console.log(`Saved: +${additions.length} new, -${purged} expired, -${prunedToday} pruned. Total: ${allDeals.length}`);
   return additions.length;
 }
 
@@ -343,7 +395,9 @@ async function scrapeStundeals() {
 
 const SCD_BASE = "https://savecrazydeals.com";
 const SCD_PAGE_FETCH_LIMIT = parseInt(process.env.SCD_PAGE_FETCH_LIMIT || "15");
-const FALLBACK_IMG = "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=400&q=80";
+// No stock photo when a source has no image: the deal stores "" and the site
+// shows a plain "?" box; the WhatsApp bot sends it as text.
+const FALLBACK_IMG = "";
 
 const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
 

@@ -92,6 +92,16 @@ Compliance notes, so a future edit does not undo them:
 
 ## Scraper Configuration (GitHub Actions)
 
+**Daily freshness prune.** The first scraper run of each day (UTC) removes the
+25 oldest deals (`DAILY_PRUNE`, set to 0 to turn it off). Deals queued to post
+next on WhatsApp are never removed. Removed deals can't be re-scraped back in
+for 14 days (`bot/prune.json`), otherwise a deal still listed at its source
+would return straight away looking "new".
+
+**No stock photos.** A deal with no image is stored with an empty image. The
+site shows a plain white box with a grey "?", also used when an image fails to
+load, and the WhatsApp bot posts it as text.
+
 Secrets (repo → Settings → Secrets → Actions):
 
 | Secret | Purpose |
@@ -123,6 +133,17 @@ the run logs a warning. The workflow only **fails loudly** (and emails you) when
 -----
 
 ## Add a Deal Manually
+
+**Amazon or Awin.** The *Product link* field takes an Amazon link (amazon.com,
+amzn.to, a.co) or an Awin affiliate link (`tidd.ly/…` short links or
+`awin1.com/…` tracking links). For a `tidd.ly` link, also fill in **Store name**
+(e.g. *Simpletics*), because the short link doesn't say which store it goes
+to. To get the picture automatically for an Awin deal, paste the store's own
+product page in **Store product page**; otherwise paste an image URL, or leave
+both blank and the site shows a plain "?" box. Awin links are stored exactly
+as given and are never opened by the workflow, since opening one would count
+as a click on your own link. Re-submitting the same link updates that deal.
+
 
 GitHub → **Actions** → **Add Deal** → **Run workflow**. Fill in the form
 (Amazon link + title + price are required; original price, category, image,

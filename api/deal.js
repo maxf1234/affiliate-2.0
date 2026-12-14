@@ -62,11 +62,12 @@ module.exports = async (req, res) => {
     "Tap to view the deal."
   );
 
-  // Use the real product image, but route it through our own image proxy so
-  // crawlers that won't hotlink from Amazon still get a valid image from our
-  // domain. Fall back to a generic image if none exists.
-  const rawImage = deal.image || "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=600&q=80";
-  const image = escapeHtml(siteUrl + "/api/img?u=" + encodeURIComponent(rawImage));
+  // Use the real product image, routed through our own image proxy so
+  // crawlers that won't hotlink from Amazon still get it from our domain.
+  // No image -> no image tags (never a stock photo in place of the product).
+  const image = deal.image
+    ? escapeHtml(siteUrl + "/api/img?u=" + encodeURIComponent(deal.image))
+    : null;
 
   res.setHeader("Content-Type", "text/html");
   // Let crawlers cache, but allow refresh
@@ -83,16 +84,16 @@ module.exports = async (req, res) => {
   <meta property="og:type" content="product" />
   <meta property="og:title" content="${title}" />
   <meta property="og:description" content="${description}" />
-  <meta property="og:image" content="${image}" />
-  <meta property="og:image:secure_url" content="${image}" />
+${image ? `  <meta property="og:image" content="${image}" />
+  <meta property="og:image:secure_url" content="${image}" />` : ""}
   <meta property="og:url" content="${shareUrl}" />
   <meta property="og:site_name" content="DealsPulse" />
 
   <!-- Twitter -->
-  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:card" content="${image ? "summary_large_image" : "summary"}" />
   <meta name="twitter:title" content="${title}" />
   <meta name="twitter:description" content="${description}" />
-  <meta name="twitter:image" content="${image}" />
+${image ? `  <meta name="twitter:image" content="${image}" />` : ""}
 
   <!-- Send real visitors to the deal page after crawlers read the meta tags -->
   <meta http-equiv="refresh" content="0;url=${hashUrl}" />

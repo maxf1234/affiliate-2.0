@@ -15,7 +15,7 @@ const FALLBACK_DEALS = [
     originalPrice: 399.99,
     dealPrice: 249.99,
     discount: 38,
-    image: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&q=80",
+    image: "",
     affiliate_url: "https://www.example.com/",
     store: "Retailer",
     expires: null,
@@ -146,6 +146,11 @@ const CSS = `
   .dp-card:hover { transform: translateY(-3px); box-shadow: 0 10px 28px rgba(10,31,68,0.14); }
   .dp-card-imgwrap { position: relative; background: #fff; height: 190px; display: flex; align-items: center; justify-content: center; padding: 14px; border-bottom: 1px solid var(--line); }
   .dp-card-imgwrap img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  /* Shown when a deal has no image, or its image fails to load */
+  .dp-noimg {
+    width: 100%; height: 100%; background: #fff; display: flex; align-items: center;
+    justify-content: center; color: #c3cad6; font-size: 64px; font-weight: 700; line-height: 1;
+  }
   .dp-badges { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; }
   .dp-badge {
     color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em;
@@ -361,9 +366,15 @@ function retailerName(deal) {
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
+// Affiliate networks' tracking domains: a link on one of these redirects to
+// the real store, so its hostname says nothing about where the buyer lands.
+const TRACKING_HOSTS = /(^|\.)(tidd\.ly|awin1\.com|awin\.com)$/i;
+
 function retailerHost(deal) {
+  if (deal.merchant_host) return deal.merchant_host;
   try {
-    return new URL(deal.affiliate_url).hostname.replace(/^www\./, "");
+    const host = new URL(deal.affiliate_url).hostname.replace(/^www\./, "");
+    return TRACKING_HOSTS.test(host) ? null : host;
   } catch (e) {
     return null;
   }
@@ -387,6 +398,14 @@ function copyText(text) {
 const Badge = ({ cls, children }) => <span className={`dp-badge ${cls}`}>{children}</span>;
 
 // ── DEAL CARD ─────────────────────────────────────────────────────────────────
+// Product image, or a plain white box with a grey "?" when the deal has none
+// or the image fails to load. Never a stock photo standing in for the product.
+function DealImage({ deal, lazy }) {
+  const [broken, setBroken] = useState(false);
+  if (!deal.image || broken) return <div className="dp-noimg" aria-label="No image available">?</div>;
+  return <img src={deal.image} alt={deal.title} loading={lazy ? "lazy" : undefined} onError={() => setBroken(true)} />;
+}
+
 function DealCard({ deal, onView }) {
   const savings = deal.originalPrice > deal.dealPrice && deal.dealPrice > 0
     ? (deal.originalPrice - deal.dealPrice).toFixed(2) : null;
@@ -395,7 +414,7 @@ function DealCard({ deal, onView }) {
   return (
     <div className="dp-card" onClick={() => onView(deal.id)}>
       <div className="dp-card-imgwrap">
-        <img src={deal.image} alt={deal.title} loading="lazy" />
+        <DealImage deal={deal} lazy />
         <div className="dp-badges">
           {deal.discount > 0 && <Badge cls="pct">-{deal.discount}%</Badge>}
           {deal.hot && <Badge cls="hot">🔥 Hot</Badge>}
@@ -479,7 +498,7 @@ function DealPage({ deals, id, src, onBack, onView }) {
       <div className="dp-deal-card">
         <div className="dp-deal-grid">
           <div className="dp-deal-image">
-            <img src={deal.image} alt={deal.title} />
+            <DealImage deal={deal} />
           </div>
           <div className="dp-deal-info">
             <div style={{ display: "flex", gap: 7, marginBottom: 12, flexWrap: "wrap" }}>
@@ -517,7 +536,9 @@ function DealPage({ deals, id, src, onBack, onView }) {
             <p className="dp-cta-sub">
               {retailerHost(deal)
                 ? <>Affiliate link — takes you to <strong>{retailerHost(deal)}</strong>, where {retailerName(deal)} sets the price, delivery and returns. We may earn a commission at no extra cost to you. </>
-                : <>Affiliate link — we may earn a commission at no extra cost to you. </>}
+                : retailerName(deal)
+                  ? <>Affiliate link — takes you to the <strong>{retailerName(deal)}</strong> website, where they set the price, delivery and returns. We may earn a commission at no extra cost to you. </>
+                  : <>Affiliate link — we may earn a commission at no extra cost to you. </>}
               Price and availability checked when this deal was posted (see date below) and can change at any time — always confirm on the retailer's page before buying.
             </p>
 
