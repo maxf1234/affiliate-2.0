@@ -28,9 +28,12 @@ function hostImage(dealId, imageUrl) {
   if (!imageUrl || isHosted(imageUrl)) return null;
   fs.mkdirSync(IMAGES_DIR, { recursive: true });
   const file = path.join(IMAGES_DIR, `${dealId}.jpg`);
-  const r = spawnSync("python3", ["-I", path.join(__dirname, "process_image.py"), imageUrl, file], { encoding: "utf8", timeout: 60000 });
+  // Not "-I": isolated mode skips the user site-packages, which is where
+  // `pip install pillow` puts Pillow on the GitHub runner.
+  const r = spawnSync("python3", [path.join(__dirname, "process_image.py"), imageUrl, file], { encoding: "utf8", timeout: 60000 });
   if (r.status !== 0 || !fs.existsSync(file)) {
-    console.warn(`Image hosting failed for ${dealId}: ${(r.stderr || r.error || "").toString().trim().slice(0, 200)}`);
+    const err = (r.stderr || String(r.error || "")).trim().split("\n").pop();
+    console.warn(`Image hosting failed for ${dealId}: ${err.slice(0, 300)}`);
     return null;
   }
   // content hash in the URL so a re-processed image is never served stale
