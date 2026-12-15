@@ -38,3 +38,6 @@ jobs:
           DEAL_URL: ${{ inputs.url }}
           DEAL_TITLE: 'Dry run'
           DEAL_PRICE: '1'
+      - name: Image diagnostic (temporary)
+        if: ${{ inputs.mode == 'image-diag' }}
+        run: pip install --quiet pillow && python3 bot/probe_image.py
