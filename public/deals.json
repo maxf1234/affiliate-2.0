@@ -1,5 +1,26 @@
 [
   {
+    "id": "aw_a969bd118f",
+    "asin": null,
+    "title": "Sea Salt Spray - Vanilla Voyage",
+    "category": "Beauty",
+    "gender": "Unisex",
+    "originalPrice": 0,
+    "dealPrice": 23.97,
+    "discount": 0,
+    "image": "https://simpletics.com/cdn/shop/files/1-HERO-WHITE.png?v=1793361271",
+    "affiliate_url": "https://tidd.ly/4jIy9U7",
+    "store": "Simpletics",
+    "merchant_host": "simpletics.com",
+    "network": "awin",
+    "expires": "2026-12-29",
+    "hot": false,
+    "posted_at": "2026-12-15T19:14:49.489Z",
+    "manual": true,
+    "priority": true,
+    "code": 14090
+  },
+  {
     "id": "aw_d088f25842",
     "asin": null,
     "title": "Sea Salt Spray - Pineapple Paradise",
@@ -3385,22 +3406,5 @@
     "posted_at": "2026-12-13T05:00:22.572Z",
     "gender": "Unisex",
     "code": 13902
-  },
-  {
-    "id": "sd_39896",
-    "asin": "B0BXQW69NR",
-    "title": "4 Pack Zep Streak-Free Glass Cleaner 32 oz",
-    "category": "Home & Kitchen",
-    "originalPrice": 19.99,
-    "dealPrice": 8.96,
-    "discount": 55,
-    "image": "https://m.media-amazon.com/images/I/51ZH9z--ySL._SL500_.jpg",
-    "affiliate_url": "https://www.amazon.com/dp/B0BXQW69NR?tag=dealspulse06-20&linkCode=ogi&th=1&psc=1",
-    "store": "Amazon",
-    "expires": "2026-12-15",
-    "hot": false,
-    "posted_at": "2026-12-13T05:00:22.572Z",
-    "gender": "Unisex",
-    "code": 13903
   }
 ]
