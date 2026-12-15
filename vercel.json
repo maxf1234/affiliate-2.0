@@ -18,6 +18,14 @@
       "destination": "/api/go?id=:id&src=wa&to=site"
     },
     {
+      "source": "/:code(\\d{5,7})",
+      "destination": "/api/deal?code=:code&src=wa"
+    },
+    {
+      "source": "/:id([a-z]+_[A-Za-z0-9-]+)",
+      "destination": "/api/deal?id=:id&src=wa&short=1"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
