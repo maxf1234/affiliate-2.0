@@ -1,6 +1,8 @@
 /**
  * Vercel serverless function — generates Open Graph meta tags per deal
- * URL: /share/deal/:id  (rewritten to /api/deal?id=:id)
+ * URLs: /share/deal/:id          (rewritten to /api/deal?id=:id)
+ *       /<code>, e.g. /14090   (short links the bot posts; /api/deal?code=)
+ *       /<dealId>              (older short links; /api/deal?id=)
  * WhatsApp/social crawlers hit this to get the preview image and title.
  */
 
@@ -29,15 +31,19 @@ function escapeHtml(str) {
 }
 
 module.exports = async (req, res) => {
-  const { id } = req.query;
+  const { id, code } = req.query;
   const deals = await fetchDeals();
-  const deal = deals.find(d => d.id === id);
+  const deal = code
+    ? deals.find(d => String(d.code) === String(code))
+    : deals.find(d => d.id === id);
   const siteUrl = "https://" + req.headers.host;
 
   if (!deal) {
-    // Deal rotated off the site (old WhatsApp/social link):
-    // send the visitor to the homepage instead of a dead 404.
-    res.writeHead(302, { Location: siteUrl + "/" });
+    // Deal rotated off the site (old WhatsApp/social link). A short link goes
+    // to the deal route, which shows the "expired" page with a way back;
+    // anything else goes to the homepage instead of a dead 404.
+    const key = code || (req.query.short ? id : null);
+    res.writeHead(302, { Location: siteUrl + (key ? "/#/deal/" + encodeURIComponent(key) : "/") });
     res.end();
     return;
   }
@@ -45,7 +51,9 @@ module.exports = async (req, res) => {
   // Channel attribution: /share/deal/:id?src=wa (bot links) tags the visit
   // so the deal page's Buy button reports the right source to /api/go.
   const src = ["wa", "share", "site", "deal"].includes(req.query.src) ? req.query.src : "share";
-  const shareUrl = siteUrl + "/share/deal/" + encodeURIComponent(deal.id);
+  const shareUrl = code
+    ? siteUrl + "/" + encodeURIComponent(code)
+    : siteUrl + "/share/deal/" + encodeURIComponent(deal.id);
   const hashUrl = siteUrl + "/#/deal/" + encodeURIComponent(deal.id) + "?src=" + src;
 
   // Compute savings for display
@@ -65,9 +73,13 @@ module.exports = async (req, res) => {
   // Use the real product image, routed through our own image proxy so
   // crawlers that won't hotlink from Amazon still get it from our domain.
   // No image -> no image tags (never a stock photo in place of the product).
-  const image = deal.image
-    ? escapeHtml(siteUrl + "/api/img?u=" + encodeURIComponent(deal.image))
-    : null;
+  // Amazon images go through our proxy (crawlers won't hotlink Amazon);
+  // other stores' images (e.g. Shopify) are linked directly, since the
+  // proxy only allows Amazon hosts.
+  const isAmazonImage = /^https:\/\/[^/]*(media-amazon\.com|images-amazon\.com|ssl-images-amazon\.com)\//.test(deal.image || "");
+  const image = !deal.image ? null : escapeHtml(isAmazonImage
+    ? siteUrl + "/api/img?u=" + encodeURIComponent(deal.image)
+    : deal.image.replace(/^http:\/\//, "https://"));
 
   res.setHeader("Content-Type", "text/html");
   // Let crawlers cache, but allow refresh

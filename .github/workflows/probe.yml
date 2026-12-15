@@ -38,15 +38,3 @@ jobs:
           DEAL_URL: ${{ inputs.url }}
           DEAL_TITLE: 'Dry run'
           DEAL_PRICE: '1'
-      - name: Image diagnostic (temporary)
-        if: ${{ inputs.mode == 'image-diag' }}
-        run: pip install --quiet pillow && python3 bot/probe_image.py
-      - name: Image diagnostic 2 (temporary)
-        if: ${{ inputs.mode == 'image-diag2' }}
-        run: |
-          npm install --no-save playwright@1 >/dev/null 2>&1
-          npx playwright install --with-deps chromium >/dev/null 2>&1
-          node bot/probe_image2.mjs
-      - name: Image diagnostic 3 (temporary)
-        if: ${{ inputs.mode == 'image-diag3' }}
-        run: pip install --quiet pillow && python3 bot/probe_image3.py
