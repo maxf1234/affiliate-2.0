@@ -19,6 +19,7 @@ const http = require("http");
 const { guessCategory, extractAsin } = require("./bot_actions.js");
 const { guessGender } = require("./gender.js");
 const { assignCodes } = require("./codes.js");
+const { hostImage } = require("./host_image.js");
 
 const AFFILIATE_TAG   = process.env.AMAZON_AFFILIATE_TAG || "dealspulse06-20";
 const DEALS_JSON_PATH = path.join(__dirname, "..", "public", "deals.json");
@@ -340,10 +341,18 @@ async function addAwinDeal({ url, store, productPage, title, dealPrice, original
   const discount = originalPrice > 0 && originalPrice > dealPrice
     ? Math.round((1 - dealPrice / originalPrice) * 100) : 0;
   const expires = new Date(Date.now() + Math.max(1, expiresDays) * 86400000).toISOString().split("T")[0];
+  // Same link -> same id, so re-submitting a link updates its deal.
+  const id = "aw_" + crypto.createHash("sha1").update(url).digest("hex").slice(0, 10);
+
+  // Host a clean copy (no AVIF, white margins trimmed) on our own site.
+  if (image && !process.env.DRY_RUN) {
+    const hosted = hostImage(id, image);
+    if (hosted) { console.log(`Image cleaned up and hosted: ${hosted}`); image = hosted; }
+    else console.log("Couldn't process the image — using the store's original.");
+  }
 
   const deal = {
-    // Same link -> same id, so re-submitting a link updates its deal.
-    id: "aw_" + crypto.createHash("sha1").update(url).digest("hex").slice(0, 10),
+    id,
     asin: null,
     title: title.slice(0, 120),
     category,

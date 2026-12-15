@@ -20,6 +20,7 @@ const https = require("https");
 const http = require("http");
 const { guessGender } = require("./gender.js");
 const { assignCodes } = require("./codes.js");
+const { hostImage, isHosted, pruneHostedImages } = require("./host_image.js");
 
 const AFFILIATE_TAG    = process.env.AMAZON_AFFILIATE_TAG || "dealspulse06-20";
 const DEALS_JSON_PATH  = path.join(__dirname, "..", "public", "deals.json");
@@ -332,6 +333,20 @@ function saveDeals(newDeals) {
   }
   if (unstocked) console.log(`Removed the stock photo from ${unstocked} deal(s).`);
 
+  // Awin deals: host a cleaned copy of the store image (see host_image.js),
+  // which also fixes deals added before this existed. Then delete hosted
+  // images whose deal has left the site.
+  let hosted = 0;
+  for (const d of allDeals) {
+    if (d.network === "awin" && d.image && !isHosted(d.image)) {
+      const url = hostImage(d.id, d.image);
+      if (url) { d.image = url; hosted++; }
+    }
+  }
+  if (hosted) console.log(`Hosted cleaned-up images for ${hosted} Awin deal(s).`);
+  const unhosted = pruneHostedImages(allDeals);
+  if (unhosted) console.log(`Deleted ${unhosted} hosted image(s) for deals no longer on the site.`);
+
   // Deals a source left as "General" get another pass through the title
   // rules, so improved rules also fix deals stored earlier.
   let recat = 0;
@@ -347,7 +362,7 @@ function saveDeals(newDeals) {
   const coded = assignCodes(allDeals);
   if (coded) console.log(`Assigned short-link codes to ${coded} deal(s).`);
 
-  const changed = additions.length > 0 || purged > 0 || untagged > 0 || coded > 0 || recat > 0 || prunedToday > 0 || unstocked > 0;
+  const changed = additions.length > 0 || purged > 0 || untagged > 0 || coded > 0 || recat > 0 || prunedToday > 0 || unstocked > 0 || hosted > 0 || unhosted > 0;
   if (untagged) console.log(`Gender-tagged ${untagged} stored deal(s).`);
   if (!changed) {
     console.log("No changes to save.");
