@@ -1,5 +1,25 @@
 [
   {
+    "id": "aw_c529723b7a",
+    "asin": null,
+    "title": "Sea Salt Spray - Pineapple Paradise",
+    "category": "General",
+    "gender": "Unisex",
+    "originalPrice": 0,
+    "dealPrice": 23.97,
+    "discount": 0,
+    "image": "https://simpletics.com/cdn/shop/files/1-HERO-WHITE.png?v=1793361271",
+    "affiliate_url": "https://tidd.ly/4jGuRPS",
+    "store": "Simpletics",
+    "merchant_host": "simpletics.com",
+    "network": "awin",
+    "expires": "2026-12-22",
+    "hot": false,
+    "posted_at": "2026-12-15T19:36:55.390Z",
+    "manual": true,
+    "code": 14091
+  },
+  {
     "id": "aw_a969bd118f",
     "asin": null,
     "title": "Sea Salt Spray - Vanilla Voyage",
@@ -3389,22 +3409,5 @@
     "posted_at": "2026-12-13T05:00:22.572Z",
     "gender": "Unisex",
     "code": 13901
-  },
-  {
-    "id": "sd_39897",
-    "asin": "B01GH5KOZ2",
-    "title": "Under Armour Tech Golf Polo",
-    "category": "Fashion",
-    "originalPrice": 45,
-    "dealPrice": 17.81,
-    "discount": 60,
-    "image": "https://m.media-amazon.com/images/I/31mS7vJ1XVL._SL500_.jpg",
-    "affiliate_url": "https://www.amazon.com/dp/B01GH5KOZ2?tag=dealspulse06-20&linkCode=ogi&th=1&psc=1",
-    "store": "Amazon",
-    "expires": "2026-12-15",
-    "hot": true,
-    "posted_at": "2026-12-13T05:00:22.572Z",
-    "gender": "Unisex",
-    "code": 13902
   }
 ]
