@@ -1,5 +1,26 @@
 [
   {
+    "id": "aw_d088f25842",
+    "asin": null,
+    "title": "Sea Salt Spray - Pineapple Paradise",
+    "category": "Beauty",
+    "gender": "Unisex",
+    "originalPrice": 0,
+    "dealPrice": 23.97,
+    "discount": 0,
+    "image": "https://simpletics.com/cdn/shop/files/1-HERO-WHITE.png?v=1793361271",
+    "affiliate_url": "https://tidd.ly/4fUgzdJ",
+    "store": "Simpletics",
+    "merchant_host": "simpletics.com",
+    "network": "awin",
+    "expires": "2026-12-29",
+    "hot": false,
+    "posted_at": "2026-12-15T19:13:42.983Z",
+    "manual": true,
+    "priority": true,
+    "code": 14089
+  },
+  {
     "id": "sc_15579629977896",
     "asin": "B0FHPHJW1Q",
     "title": "Mini 3-Inch Full Body Silicone Baby Doll Playset",
@@ -3381,22 +3402,5 @@
     "posted_at": "2026-12-13T05:00:22.572Z",
     "gender": "Unisex",
     "code": 13903
-  },
-  {
-    "id": "sd_39895",
-    "asin": "B0HQJZN55B",
-    "title": "Ninja 4-Qt Glass Air Fryer",
-    "category": "Home & Kitchen",
-    "originalPrice": 159.99,
-    "dealPrice": 99.99,
-    "discount": 38,
-    "image": "https://m.media-amazon.com/images/I/41-qKq6tpuL._SL500_.jpg",
-    "affiliate_url": "https://www.amazon.com/dp/B0HQJZN55B?tag=dealspulse06-20&linkCode=ogi&th=1&psc=1",
-    "store": "Amazon",
-    "expires": "2026-12-15",
-    "hot": false,
-    "posted_at": "2026-12-13T05:00:22.572Z",
-    "gender": "Unisex",
-    "code": 13904
   }
 ]
