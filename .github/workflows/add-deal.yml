@@ -67,6 +67,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # Pillow cleans up store images for Awin deals (bot/process_image.py).
+      # If it can't install, deals keep the store's original image.
+      - run: pip install --quiet pillow || true
       - run: node bot/add_deal.js
         env:
           AMAZON_AFFILIATE_TAG: 'dealspulse06-20'
@@ -84,6 +87,7 @@ jobs:
           git config user.name "DealsPulse Bot"
           git config user.email "bot@dealspulse.com"
           git add public/deals.json
+          git add -A public/deal-images 2>/dev/null || true
           if [ -f bot/codes.json ]; then git add bot/codes.json; fi
           git diff --staged --quiet || git commit -m "manual: add deal"
           git push
