@@ -349,17 +349,65 @@ async function resolveGroupIds(groupNames) {
   return [...out];
 }
 
+// ── DEAL IMAGE ────────────────────────────────────────────────────────────────
+// Every WhatsApp post must carry its picture. Rather than handing WhatsApp a
+// URL (where any hiccup used to drop the post to text-only), download the
+// image ourselves, asking for JPEG/PNG, and re-encode it as a plain JPEG of a
+// size WhatsApp accepts. WebP/AVIF/oversized originals all come out as JPEG.
+let sharp = null;
+try { sharp = require("sharp"); } catch (e) { console.warn("sharp not installed — images sent as downloaded (JPEG/PNG only)."); }
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+async function fetchDealImage(url) {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "image/jpeg,image/png;q=0.9,image/*;q=0.5",
+      },
+      redirect: "follow",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) { console.warn(`Image download ${res.status}: ${url.slice(0, 90)}`); return null; }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 1000 || buf.length > MAX_IMAGE_BYTES) { console.warn(`Image size ${buf.length} bytes rejected: ${url.slice(0, 90)}`); return null; }
+    if (sharp) {
+      const meta = await sharp(buf).metadata();
+      if (!meta.width || meta.width < 100 || meta.height < 100) { console.warn(`Image too small/placeholder (${meta.width}x${meta.height}): ${url.slice(0, 90)}`); return null; }
+      return await sharp(buf)
+        .rotate()
+        .flatten({ background: "#ffffff" })
+        .resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 85, mozjpeg: true })
+        .toBuffer();
+    }
+    const isJpeg = buf[0] === 0xff && buf[1] === 0xd8;
+    const isPng = buf.slice(1, 4).toString() === "PNG";
+    return isJpeg || isPng ? buf : null;
+  } catch (e) {
+    console.warn(`Image download failed (${e.message}): ${url.slice(0, 90)}`);
+    return null;
+  }
+}
+
+// Returns how many groups/channels the deal reached; 0 = the deal's image is
+// unusable (skip this deal); null = couldn't send at all (WhatsApp not ready,
+// no groups, or every send failed) — not the deal's fault, so don't skip it.
 async function sendToWhatsApp(deals, groupNames) {
   if (!whatsappReady || !sock) {
     console.warn("WhatsApp not ready - skipping.");
-    return false;
+    return null;
   }
 
   const groupIds = await resolveGroupIds(groupNames);
   if (!groupIds.length) {
     console.warn(`No WhatsApp groups resolved from [${groupNames.join(", ")}]. Set group names, @g.us ids, channel links or @newsletter ids in the group variables.`);
-    return false;
+    return null;
   }
+
+  let reached = 0, imageOk = false;
 
   for (const deal of deals) {
     // Plain short link straight to the deal page: dealspulse.co/<code>, the
@@ -396,32 +444,35 @@ async function sendToWhatsApp(deals, groupNames) {
     const groupCaption = caption + footer;
     const channelCaption = caption;
 
+    // No usable picture -> don't post at all (never a text-only post).
+    const image = await fetchDealImage(deal.image);
+    if (!image) {
+      console.warn(`No usable image for "${deal.title.slice(0, 45)}" — not posting it.`);
+      continue;
+    }
+    imageOk = true;
+
     for (const groupId of groupIds) {
       const caption = isChannelId(groupId) ? channelCaption : groupCaption;
-      try {
-        // Try to send as image with caption; fall back to plain text.
-        let sent = false;
-        if (deal.image && deal.image.startsWith("http")) {
-          try {
-            await sock.sendMessage(groupId, { image: { url: deal.image }, caption });
-            sent = true;
-          } catch (imgErr) {
-            console.warn(`Image send failed, falling back to text: ${imgErr.message}`);
-          }
+      let ok = false;
+      for (let attempt = 1; attempt <= 2 && !ok; attempt++) {
+        try {
+          await sock.sendMessage(groupId, { image, mimetype: "image/jpeg", caption });
+          ok = true;
+        } catch (err) {
+          console.warn(`Image send to ${groupId} failed (attempt ${attempt}): ${err.message}`);
+          if (attempt === 1) await sleep(2000);
         }
-
-        if (!sent) {
-          await sock.sendMessage(groupId, { text: caption });
-        }
-
-        console.log(`Sent: ${deal.title.slice(0, 45)} -> ${groupId}`);
-        await sleep(3000);
-      } catch (err) {
-        console.error(`Failed to send to ${groupId}: ${err.message}`);
       }
+      if (ok) {
+        reached++;
+        console.log(`Sent: ${deal.title.slice(0, 45)} -> ${groupId}`);
+      }
+      await sleep(3000);
     }
   }
-  return true;
+  if (imageOk && reached === 0) return null; // image fine, WhatsApp refused every send
+  return reached;
 }
 
 // ── MAIN RUN ──────────────────────────────────────────────────────────────────
@@ -464,9 +515,12 @@ async function runBot(audience, skip = 0) {
   const prioritized = unannounced
     .filter(d => d.priority)
     .sort((a, b) => new Date(b.posted_at) - new Date(a.posted_at));
-  const picked = prioritized.length
-    ? prioritized[0]
-    : (unannounced.length ? audience.pick(unannounced, skip) : null);
+  // Deals with no picture are never posted, so leave them out up front.
+  const noImage = unannounced.filter(d => !d.image);
+  if (noImage.length) console.log(`[${audience.label}] ${noImage.length} deal(s) have no image and won't be posted.`);
+  unannounced = unannounced.filter(d => d.image);
+  const picked = prioritized.find(d => d.image)
+    || (unannounced.length ? audience.pick([...unannounced], skip) : null);
   const newDeals = picked ? [picked] : [];
   if (picked && picked.priority) console.log(`[${audience.label}] Priority deal selected.`);
 
@@ -490,13 +544,27 @@ async function runBot(audience, skip = 0) {
   // Watchdog: if sending hangs, exit so Railway restarts us with a fresh
   // connection instead of stalling silently forever.
   const watchdog = setTimeout(() => {
-    console.error("Send timed out after 2 minutes - exiting for restart.");
+    console.error("Send timed out after 4 minutes - exiting for restart.");
     process.exit(1);
-  }, 2 * 60 * 1000);
+  }, 4 * 60 * 1000);
 
+  // If the picked deal's image can't be fetched, mark it skipped for this
+  // tier and try the next one, so the slot still gets a post with a picture.
   let sent = false;
+  const tried = new Set();
   try {
-    sent = await sendToWhatsApp(newDeals, audience.groups);
+    let current = newDeals[0];
+    for (let attempt = 1; attempt <= 4 && current; attempt++) {
+      const reached = await sendToWhatsApp([current], audience.groups);
+      if (reached > 0) { newDeals[0] = current; sent = true; break; }
+      if (reached === null) break; // WhatsApp-side problem: retry next run, skip nothing
+      tried.add(current.id);
+      announced.add(current.id); audience.memory.add(current.id); // don't retry it every run
+      saveAnnounced(audience.seenFile, announced);
+      const rest = unannounced.filter(d => !tried.has(d.id));
+      current = prioritized.find(d => d.image && !tried.has(d.id)) || (rest.length ? audience.pick([...rest], skip) : null);
+      if (current) console.log(`[${audience.label}] Trying the next deal instead: ${current.title.slice(0, 50)}`);
+    }
   } catch (e) {
     // Without this catch a send failure becomes an unhandled rejection:
     // the process dies (or the error vanishes) with nothing in the logs.
