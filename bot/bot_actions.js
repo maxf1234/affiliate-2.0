@@ -21,6 +21,7 @@ const http = require("http");
 const { guessGender } = require("./gender.js");
 const { assignCodes } = require("./codes.js");
 const { hostImage, isHosted, pruneHostedImages } = require("./host_image.js");
+const findImage = require("./find_image.js");
 
 const AFFILIATE_TAG    = process.env.AMAZON_AFFILIATE_TAG || "dealspulse06-20";
 const DEALS_JSON_PATH  = path.join(__dirname, "..", "public", "deals.json");
@@ -265,14 +266,47 @@ function loadPruneState() {
   }
 }
 
+// Deals must have a picture to appear anywhere (site or WhatsApp). For any
+// deal missing one, look up the product's Amazon page and take its photo.
+// ASINs whose page gave no image are remembered for 2 days (prune.json) so
+// the same pages aren't fetched every run.
+const IMAGE_LOOKUPS_PER_RUN = parseInt(process.env.IMAGE_LOOKUPS_PER_RUN || "20");
+
+async function fillMissingImages(newDeals) {
+  const prune = loadPruneState();
+  const before = JSON.stringify(prune);
+  const today = new Date().toISOString().split("T")[0];
+  const stored = loadExisting();
+  const missing = [...stored, ...newDeals].filter(d => !d.image);
+  let looked = 0, found = 0;
+  for (const d of missing) {
+    const asin = d.asin || extractAsin(d.affiliate_url || "");
+    if (!asin || prune.recent["noimg:" + asin]) continue;
+    if (looked >= IMAGE_LOOKUPS_PER_RUN) break;
+    looked++;
+    const img = await findImage.findAmazonImage(`https://www.amazon.com/dp/${asin}`);
+    if (img) { d.image = img; found++; }
+    else prune.recent["noimg:" + asin] = today;
+    await sleepMs(800);
+  }
+  if (looked) console.log(`Image lookup: found ${found} of ${looked} missing product image(s) on Amazon.`);
+  if (found) fs.writeFileSync(DEALS_JSON_PATH, JSON.stringify(stored, null, 2));
+  if (JSON.stringify(prune) !== before) fs.writeFileSync(PRUNE_STATE_PATH, JSON.stringify(prune) + "\n");
+}
+
 function saveDeals(newDeals) {
   const todayStr = new Date().toISOString().split("T")[0];
   const existing = loadExisting();
 
   // Purge expired deals so visitors never land on a dead/full-price link
-  const fresh = existing.filter(d => !isExpired(d, todayStr));
-  const purged = existing.length - fresh.length;
+  const unexpired = existing.filter(d => !isExpired(d, todayStr));
+  const purged = existing.length - unexpired.length;
   if (purged) console.log(`Purged ${purged} expired deal(s).`);
+  // No picture (and none found on Amazon) -> not shown anywhere. The old
+  // stock photo counts as no picture.
+  const fresh = unexpired.filter(d => d.image && !STOCK_IMAGE_RE.test(d.image));
+  const imageless = unexpired.length - fresh.length;
+  if (imageless) console.log(`Removed ${imageless} deal(s) that have no product image.`);
 
   // Daily prune of the oldest deals (first scraper run of each UTC day).
   // Deals queued to post next on WhatsApp (priority) are never pruned.
@@ -305,16 +339,17 @@ function saveDeals(newDeals) {
   const existingAsins = new Set(fresh.map(d => d.asin || extractAsin(d.affiliate_url || "")).filter(Boolean));
   const blocked = loadBlocklist();
 
-  let skippedId = 0, skippedAsin = 0, skippedBlocked = 0, skippedPruned = 0;
+  let skippedId = 0, skippedAsin = 0, skippedBlocked = 0, skippedPruned = 0, skippedNoImage = 0;
   const additions = newDeals.filter(d => {
     if (prune.recent[d.id] || (d.asin && prune.recent["asin:" + d.asin])) { skippedPruned++; return false; }
+    if (!d.image || STOCK_IMAGE_RE.test(d.image)) { skippedNoImage++; return false; }
     if (existingIds.has(d.id)) { skippedId++; return false; }
     if (d.asin && existingAsins.has(d.asin)) { skippedAsin++; return false; } // same product, new deal id
     if (blocked.ids.has(d.id) || (d.asin && blocked.asins.has(d.asin))) { skippedBlocked++; return false; }
     return true;
   }).slice(0, MAX_PER_RUN); // cap NEW deals per run — here, not at parse time,
                             // so deals low on the page still get saved eventually
-  console.log(`Dedupe: ${skippedId} already stored, ${skippedAsin} duplicate products, ${skippedBlocked} removed by hand, ${skippedPruned} recently pruned, ${additions.length} genuinely new.`);
+  console.log(`Dedupe: ${skippedId} already stored, ${skippedAsin} duplicate products, ${skippedBlocked} removed by hand, ${skippedPruned} recently pruned, ${skippedNoImage} without an image, ${additions.length} genuinely new.`);
 
   // Men / Women / Unisex from explicit title words (bot/gender.js). Applied to
   // every stored deal, so ones saved before the field existed get backfilled.
@@ -362,7 +397,7 @@ function saveDeals(newDeals) {
   const coded = assignCodes(allDeals);
   if (coded) console.log(`Assigned short-link codes to ${coded} deal(s).`);
 
-  const changed = additions.length > 0 || purged > 0 || untagged > 0 || coded > 0 || recat > 0 || prunedToday > 0 || unstocked > 0 || hosted > 0 || unhosted > 0;
+  const changed = additions.length > 0 || purged > 0 || untagged > 0 || coded > 0 || recat > 0 || prunedToday > 0 || unstocked > 0 || hosted > 0 || unhosted > 0 || imageless > 0;
   if (untagged) console.log(`Gender-tagged ${untagged} stored deal(s).`);
   if (!changed) {
     console.log("No changes to save.");
@@ -790,6 +825,7 @@ const SOURCES = [
 ];
 
 module.exports = {
+  fillMissingImages,
   parseDealObjects, guessCategory, unescapeValue, extractAsin, saveDeals,
   rebalanceHot, extractAmazonLink, mapShopifyProduct,
   parseBensJsonLd, parseBensRetailPrice, parseBensPercentOff, extractBensDealId,
@@ -818,6 +854,7 @@ if (require.main === module) {
     if (process.env.DRY_RUN) {
       console.log(`DRY RUN — would pass ${collected.length} deal(s) to saveDeals; not writing deals.json.`);
     } else {
+      await fillMissingImages(collected);
       const saved = saveDeals(collected);
       console.log(`Done: ${saved} new deal(s) saved.`);
     }
