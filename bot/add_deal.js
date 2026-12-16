@@ -20,6 +20,7 @@ const { guessCategory, extractAsin } = require("./bot_actions.js");
 const { guessGender } = require("./gender.js");
 const { assignCodes } = require("./codes.js");
 const { hostImage } = require("./host_image.js");
+const { fetchText, findAmazonImage } = require("./find_image.js");
 
 const AFFILIATE_TAG   = process.env.AMAZON_AFFILIATE_TAG || "dealspulse06-20";
 const DEALS_JSON_PATH = path.join(__dirname, "..", "public", "deals.json");
@@ -39,33 +40,6 @@ const FALLBACK_IMG = ""; // no stock photo: the site shows a plain "?" box
 
 // Fetch a URL (following redirects) as text. Resolves null on any failure so
 // image lookup is always best-effort and never blocks adding the deal.
-function fetchText(url, redirects = 0) {
-  return new Promise((resolve) => {
-    if (redirects > 5) return resolve(null);
-    let lib;
-    try { lib = url.startsWith("https") ? https : http; } catch (e) { return resolve(null); }
-    const req = lib.get(url, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-    }, res => {
-      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-        const next = res.headers.location.startsWith("http")
-          ? res.headers.location
-          : new URL(res.headers.location, url).toString();
-        res.resume();
-        return fetchText(next, redirects + 1).then(resolve);
-      }
-      let data = "";
-      res.on("data", c => { data += c; if (data.length > 2_000_000) req.destroy(); });
-      res.on("end", () => resolve(data));
-    });
-    req.on("error", () => resolve(null));
-    req.setTimeout(15000, () => { req.destroy(); resolve(null); });
-  });
-}
 
 // Follow redirects and return the FINAL url (for short links like a.co /
 // amzn.to, which hide the ASIN and carry someone else's tag). Best-effort:
@@ -94,27 +68,6 @@ function resolveFinalUrl(url, redirects = 0) {
 }
 
 // Best-effort scrape of an Amazon product image from the page.
-async function findAmazonImage(url) {
-  const html = await fetchText(url);
-  if (!html) return null;
-  const patterns = [
-    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
-    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
-    /"hiRes":"(https:[^"]+?\.jpg)"/i,
-    /"large":"(https:\/\/m\.media-amazon\.com[^"]+?\.jpg)"/i,
-    /id="landingImage"[^>]+src=["']([^"']+)["']/i,
-    /data-old-hires=["'](https:[^"']+?\.jpg)["']/i,
-  ];
-  for (const re of patterns) {
-    const m = html.match(re);
-    if (!m) continue;
-    let img = m[1].replace(/\\u002[fF]/g, "/").replace(/&amp;/g, "&");
-    if (img.startsWith("//")) img = "https:" + img;          // Shopify: //cdn.shopify.com/...
-    img = img.replace(/^http:\/\//i, "https://");
-    if (/^https:\/\//.test(img) && !/sprite|grey-pixel|transparent/i.test(img)) return img;
-  }
-  return null;
-}
 
 function buildAffiliateUrl(rawUrl, asin) {
   // Canonical, clean affiliate URL when we know the ASIN.
@@ -248,8 +201,9 @@ function storeFromHost(host) {
     process.stdout.write("No image given — trying to fetch from Amazon... ");
     const found = await findAmazonImage(resolvedUrl);
     if (found) { image = found; console.log("found."); }
-    else { console.log("none found — the site will show a plain \"?\" box."); }
+    else { console.log("none found."); }
   }
+  if (!image) fail("Couldn't find a picture for this product. Paste an Image URL (or, for Awin, the store's product page) and run it again — deals without a picture aren't shown on the site or WhatsApp.");
 
   const discount = originalPrice > 0 && originalPrice > dealPrice
     ? Math.round((1 - dealPrice / originalPrice) * 100)
@@ -333,10 +287,9 @@ async function addAwinDeal({ url, store, productPage, title, dealPrice, original
     process.stdout.write(`No image given — trying ${merchantHost}... `);
     const found = await findAmazonImage(destination);
     if (found) { image = found; console.log("found."); }
-    else { console.log("none found — the site will show a plain \"?\" box."); }
-  } else if (!image) {
-    console.log("No image given and no product page to look at — the site will show a plain \"?\" box.");
+    else { console.log("none found."); }
   }
+  if (!image) fail("Couldn't find a picture for this product. Paste an Image URL (or, for Awin, the store's product page) and run it again — deals without a picture aren't shown on the site or WhatsApp.");
 
   const discount = originalPrice > 0 && originalPrice > dealPrice
     ? Math.round((1 - dealPrice / originalPrice) * 100) : 0;

@@ -838,7 +838,9 @@ export default function App() {
       .then(data => {
         if (Array.isArray(data) && data.length > 0) {
           const today = todayStr();
-          const live = data.filter(d => !d.expires || d.expires >= today);
+          // Deals need a picture to be shown (the scraper drops image-less ones;
+          // this is the safety net).
+          const live = data.filter(d => (!d.expires || d.expires >= today) && d.image);
           setDeals(live.length ? live : FALLBACK_DEALS);
           if (live.length) {
             const latest = live.reduce((a, b) => new Date(a.posted_at) > new Date(b.posted_at) ? a : b);
