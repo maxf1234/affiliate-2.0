@@ -80,9 +80,10 @@
     "store": "Amazon",
     "expires": "2026-12-21",
     "hot": false,
-    "posted_at": "2026-12-16T07:13:39.820Z",
+    "posted_at": "2026-12-16T08:33:35.364Z",
     "gender": "Unisex",
-    "code": 14145
+    "code": 14145,
+    "priority": true
   },
   {
     "id": "sc_15581128753448",
@@ -1054,7 +1055,6 @@
     "hot": false,
     "posted_at": "2026-12-15T19:42:43.052Z",
     "manual": true,
-    "priority": true,
     "code": 14090
   },
   {
